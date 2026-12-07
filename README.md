@@ -1,6 +1,6 @@
 # Pedidos360 · Backend
 
-Repositorio del backend para EC2. Contiene los microservicios Spring Boot, PostgreSQL, RabbitMQ en clúster de tres nodos, Kafka de tres brokers con ZooKeeper, Kafka UI y Nginx como proxy de API. Todo se inicia con **un único** `docker-compose.yml`.
+Repositorio del backend para EC2. Contiene los microservicios Spring Boot, PostgreSQL, RabbitMQ en clúster de tres nodos, Kafka de tres brokers con un ensemble ZooKeeper de tres nodos, Kafka UI y Nginx como proxy de API. Todo se inicia con **un único** `docker-compose.yml`.
 
 ```text
 Frontend Angular local :4200
@@ -66,7 +66,7 @@ Los puertos publicados por Compose son:
 - `15672`: RabbitMQ Management; usuario/clave inicial del ejemplo: `admin/admin`.
 - `5672`: protocolo AMQP de RabbitMQ.
 - `9092`, `9093`, `9094`: listeners host de los tres brokers Kafka.
-- `2181`: cliente ZooKeeper.
+- `2181`, `2182`, `2183`: cliente de `zookeeper-1`, `zookeeper-2` y `zookeeper-3`, enlazados solo a `127.0.0.1` (usar túnel SSH).
 - `3000`: health check de Nginx, enlazado solo a `127.0.0.1`.
 
 No se publica el puerto `5432`; PostgreSQL queda en la red Docker. Para acceder desde Internet a una herramienta de prueba, además de publicar el puerto, su Security Group debe permitirlo.

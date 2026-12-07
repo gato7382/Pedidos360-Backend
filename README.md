@@ -36,7 +36,7 @@ docker compose ps
 
 PostgreSQL y RabbitMQ/Kafka conservan los datos en volúmenes con nombre. `docker compose down` detiene y retira contenedores; no agregues `-v` si quieres conservar esos datos.
 
-La pila completa consume memoria: una EC2 t3.micro tiene cerca de 1 GiB de RAM; los 8 GiB mencionados corresponden al disco. Con todos los brokers y microservicios ejecutándose, esa memoria puede agotarse. Si aparecen contenedores `OOMKilled` o reinicios, revisa `docker stats` y la memoria disponible antes de repetir el despliegue.
+La pila completa son 17 contenedores (3 ZooKeeper, 3 brokers Kafka, Kafka UI, 3 nodos RabbitMQ, PostgreSQL, 5 microservicios y Nginx). El despliegue usa una EC2 **m7i-flex.large** (2 vCPU, 8 GiB de RAM); una t3.micro (1 GiB de RAM) no alcanza. Si aparecen contenedores `OOMKilled` o reinicios, revisa `docker stats` y la memoria disponible antes de repetir el despliegue.
 
 ## API Gateway y frontend
 
@@ -82,7 +82,24 @@ cd /home/ubuntu/Pedidos360
 docker compose stop
 ```
 
-Antes de detener la copia antigua, conserva su `backend/.env`. En la nueva carpeta de backend, úsalo si aún no existe `.env`; si nunca hubo uno, copia `.env.example` y configura sus valores. Después de copiar este repositorio a EC2, ejecuta `docker compose up -d --build` desde su raíz. Este Compose reutiliza los nombres de volúmenes actuales de PostgreSQL, Kafka y RabbitMQ para conservar los datos.
+Antes de detener la copia antigua, conserva su `backend/.env`. En la nueva carpeta de backend, úsalo si aún no existe `.env`; si nunca hubo uno, copia `.env.example` y configura sus valores. Después de copiar este repositorio a EC2, ejecuta `docker compose up -d --build` desde su raíz. Este Compose reutiliza los nombres de volúmenes actuales de PostgreSQL y RabbitMQ para conservar sus datos. Kafka y ZooKeeper usan volúmenes nuevos (ver la sección siguiente).
+
+## Migrar de un ZooKeeper a un ensemble de tres nodos
+
+Las versiones anteriores tenían un solo servicio `zookeeper`. El ensemble actual (`zookeeper-1`, `zookeeper-2`, `zookeeper-3`) parte con volúmenes nuevos, y los brokers Kafka también, porque el *cluster id* guardado por los brokers con el ZooKeeper anterior no es compatible con el ensemble nuevo. Por eso, al migrar se pierden los mensajes antiguos de Kafka; los datos de PostgreSQL y RabbitMQ se conservan. Los tópicos se vuelven a crear al iniciar `messaging-admin-service`.
+
+```bash
+docker compose up -d --build --remove-orphans
+docker compose ps
+```
+
+`--remove-orphans` elimina el contenedor antiguo `zookeeper`, que ya no está en el Compose; si sigue activo ocupa el puerto `2181` y `zookeeper-1` no puede iniciar. Para comprobar el ensemble (un `leader` y dos `follower`):
+
+```bash
+docker compose exec zookeeper-1 bash -c 'for h in zookeeper-1 zookeeper-2 zookeeper-3; do echo -n "$h: "; echo srvr | nc $h 2181 | grep Mode; done'
+```
+
+Los volúmenes antiguos (`pedidos360-ep5-infra_zookeeper-*` y `pedidos360-ep5-infra_kafka-*`) quedan sin uso y pueden borrarse con `docker volume rm`.
 
 ## Separación de repositorios
 

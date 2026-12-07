@@ -57,6 +57,25 @@ Configura CORS en la HTTP API para el origen `http://localhost:4200`, métodos `
 
 En Entra registra `http://localhost:4200/redirect` como Redirect URI de tipo SPA. El navegador abre el frontend en `http://localhost:4200`; no abras el Invoke URL como si fuera la página de Pedidos360.
 
+## Pruebas
+
+Las pruebas no necesitan Docker, Kafka, RabbitMQ ni PostgreSQL: los repositorios, `AmqpAdmin`, `AdminClient` y `KafkaTemplate` se reemplazan por mocks y el JWT de Entra ID se simula con `spring-security-test`.
+
+```bash
+mvn -B test
+```
+
+| Módulo | Qué se prueba |
+| --- | --- |
+| `common` | Validación de eventos (`PedidoEventValidator`) y validadores JWT de audiencia y scope `access_as_user`. |
+| `catalog-service` | CRUD de productos, 401 sin token, 403 sin scope, 400 con datos inválidos y 404 si no existe. |
+| `orders-service` | Cálculo del total, evento `PEDIDO_CREADO` en la outbox y transiciones de estado permitidas o rechazadas. |
+| `audit-service` | Consumidores Kafka y RabbitMQ: guardan la auditoría, omiten duplicados y rechazan mensajes inválidos para que terminen en la DLQ/DLT. |
+| `report-service` | Cálculo de KPIs (ventas, entregados, lead time). |
+| `messaging-admin-service` | Crear/eliminar colas, exchanges y bindings; eliminar tópicos, validar nombres, no reducir particiones y exigir rol `Admin`. |
+
+El `Dockerfile` compila con `-DskipTests` para que la imagen se construya rápido en EC2; las pruebas se ejecutan antes de subir cambios.
+
 ## Acceso a herramientas de prueba
 
 Los puertos publicados por Compose son:
@@ -94,5 +113,3 @@ git push -u origin main
 ```
 
 No subas `.env`; está excluido por `.gitignore`.
-"# Pedidos360-Backend" 
-"# Pedidos360-Backend" 

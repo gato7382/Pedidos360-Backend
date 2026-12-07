@@ -1,7 +1,8 @@
 name: pedidos360-backend
 
 x-kafka-env: &kafka-env
-  KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+  # El broker conoce los 3 ZooKeeper: si uno cae, se conecta a otro
+  KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
   KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,HOST://0.0.0.0:9092
   KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT
   KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
@@ -18,7 +19,11 @@ x-kafka-node: &kafka-node
   image: confluentinc/cp-kafka:7.5.0
   restart: unless-stopped
   depends_on:
-    zookeeper:
+    zookeeper-1:
+      condition: service_healthy
+    zookeeper-2:
+      condition: service_healthy
+    zookeeper-3:
       condition: service_healthy
   healthcheck:
     test: ["CMD", "cub", "kafka-ready", "3", "10", "-b", "localhost:29092"]
@@ -45,25 +50,63 @@ x-rabbit-node: &rabbit-node
     start_period: 20s
     retries: 12
 
+# Ensemble ZooKeeper de 3 nodos: con 3 nodos el quórum es 2, así que el
+# clúster Kafka sigue funcionando aunque se caiga un ZooKeeper.
+x-zookeeper-env: &zookeeper-env
+  ZOOKEEPER_CLIENT_PORT: 2181
+  ZOOKEEPER_TICK_TIME: 2000
+  ZOOKEEPER_INIT_LIMIT: 5
+  ZOOKEEPER_SYNC_LIMIT: 2
+  # host:puertoSeguidores:puertoElección de cada miembro del ensemble
+  ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+  KAFKA_HEAP_OPTS: -Xms64m -Xmx128m
+
+x-zookeeper-node: &zookeeper-node
+  image: confluentinc/cp-zookeeper:7.5.0
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "cub", "zk-ready", "localhost:2181", "5"]
+    interval: 10s
+    timeout: 8s
+    start_period: 20s
+    retries: 12
+
 services:
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.5.0
-    restart: unless-stopped
+  zookeeper-1:
+    <<: *zookeeper-node
+    hostname: zookeeper-1
     environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-      KAFKA_HEAP_OPTS: -Xms64m -Xmx128m
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 1
     ports:
-      - "0.0.0.0:2181:2181"
-    healthcheck:
-      test: ["CMD", "cub", "zk-ready", "localhost:2181", "5"]
-      interval: 10s
-      timeout: 8s
-      start_period: 15s
-      retries: 12
+      - "127.0.0.1:2181:2181"
     volumes:
-      - zookeeper-data:/var/lib/zookeeper/data
-      - zookeeper-log:/var/lib/zookeeper/log
+      - zookeeper-1-data:/var/lib/zookeeper/data
+      - zookeeper-1-log:/var/lib/zookeeper/log
+
+  zookeeper-2:
+    <<: *zookeeper-node
+    hostname: zookeeper-2
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 2
+    ports:
+      - "127.0.0.1:2182:2181"
+    volumes:
+      - zookeeper-2-data:/var/lib/zookeeper/data
+      - zookeeper-2-log:/var/lib/zookeeper/log
+
+  zookeeper-3:
+    <<: *zookeeper-node
+    hostname: zookeeper-3
+    environment:
+      <<: *zookeeper-env
+      ZOOKEEPER_SERVER_ID: 3
+    ports:
+      - "127.0.0.1:2183:2181"
+    volumes:
+      - zookeeper-3-data:/var/lib/zookeeper/data
+      - zookeeper-3-log:/var/lib/zookeeper/log
 
   kafka:
     <<: *kafka-node
@@ -344,16 +387,24 @@ configs:
       cluster_formation.discovery_retry_interval = 1000
 
 volumes:
-  zookeeper-data:
-    name: pedidos360-ep5-infra_zookeeper-data
-  zookeeper-log:
-    name: pedidos360-ep5-infra_zookeeper-log
+  zookeeper-1-data:
+    name: pedidos360_zookeeper-1-data
+  zookeeper-1-log:
+    name: pedidos360_zookeeper-1-log
+  zookeeper-2-data:
+    name: pedidos360_zookeeper-2-data
+  zookeeper-2-log:
+    name: pedidos360_zookeeper-2-log
+  zookeeper-3-data:
+    name: pedidos360_zookeeper-3-data
+  zookeeper-3-log:
+    name: pedidos360_zookeeper-3-log
   kafka-data:
-    name: pedidos360-ep5-infra_kafka-data
+    name: pedidos360_kafka-1-data
   kafka-2-data:
-    name: pedidos360-ep5-infra_kafka-2-data
+    name: pedidos360_kafka-2-data
   kafka-3-data:
-    name: pedidos360-ep5-infra_kafka-3-data
+    name: pedidos360_kafka-3-data
   rabbit-1-data:
     name: pedidos360-ep5-infra_rabbit-1-data
   rabbit-2-data:

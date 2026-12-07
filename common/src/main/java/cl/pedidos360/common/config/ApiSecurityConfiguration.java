@@ -52,11 +52,22 @@ public class ApiSecurityConfiguration {
             @Value("${ENTRA_AUDIENCE}") String audience) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwksUri).build();
         OAuth2TokenValidator<Jwt> issuerAndTime = JwtValidators.createDefaultWithIssuer(issuer);
-        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                issuerAndTime, audienceValidator(audience), scopeValidator()));
+        return decoder;
+    }
+
+    /** Rechaza tokens emitidos para otra aplicación (claim aud distinto al Client ID de la API). */
+    static OAuth2TokenValidator<Jwt> audienceValidator(String audience) {
+        return jwt -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
                 ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()
                 : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
                         new OAuth2Error("invalid_token", "La audiencia aud no corresponde a Pedidos360 API.", null));
-        OAuth2TokenValidator<Jwt> scopeValidator = jwt -> {
+    }
+
+    /** Exige el scope delegado access_as_user en el claim scp. */
+    static OAuth2TokenValidator<Jwt> scopeValidator() {
+        return jwt -> {
             Object claim = jwt.getClaims().get("scp");
             boolean valid = claim instanceof String scopes
                     && List.of(scopes.split(" ")).contains("access_as_user");
@@ -65,8 +76,6 @@ public class ApiSecurityConfiguration {
                     : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
                             new OAuth2Error("invalid_token", "El token no contiene el scope access_as_user.", null));
         };
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(issuerAndTime, audienceValidator, scopeValidator));
-        return decoder;
     }
 
     private Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter() {

@@ -10,10 +10,13 @@ import org.springframework.web.bind.annotation.*;
 class AuditController {
     private final AuditRepository audit;
     private final RabbitAuditRepository rabbitAudit;
+    private final CatalogAuditRepository catalogAudit;
 
-    AuditController(AuditRepository audit, RabbitAuditRepository rabbitAudit) {
+    AuditController(AuditRepository audit, RabbitAuditRepository rabbitAudit,
+                    CatalogAuditRepository catalogAudit) {
         this.audit = audit;
         this.rabbitAudit = rabbitAudit;
+        this.catalogAudit = catalogAudit;
     }
 
     @GetMapping("/events")
@@ -30,6 +33,13 @@ class AuditController {
                 .map(row -> new RabbitAuditView(row.eventId, row.orderId, row.eventType, row.receivedAt)).toList();
     }
 
+    @GetMapping("/catalog-events")
+    List<CatalogAuditView> listCatalogEvents() {
+        return catalogAudit.findTop100ByOrderByReceivedAtDesc().stream()
+                .map(row -> new CatalogAuditView(row.eventId, row.productId, row.eventType, row.productName,
+                        row.price, row.userId, row.occurredAt, row.receivedAt)).toList();
+    }
+
     record AuditView(UUID eventId, String pedidoId, String clienteId, String tipo,
                      String estadoAnterior, String estadoNuevo, Instant fecha) {
         static AuditView from(AuditRecord row) {
@@ -39,4 +49,6 @@ class AuditController {
     }
 
     record RabbitAuditView(UUID eventId, String pedidoId, String tipo, Instant recibidaEn) {}
+    record CatalogAuditView(UUID eventId, String productoId, String tipo, String nombre,
+                            java.math.BigDecimal precio, String usuarioId, Instant fecha, Instant recibidaEn) {}
 }

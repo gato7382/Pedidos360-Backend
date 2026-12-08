@@ -57,6 +57,15 @@ Configura CORS en la HTTP API para el origen `http://localhost:4200`, métodos `
 
 En Entra registra `http://localhost:4200/redirect` como Redirect URI de tipo SPA. El navegador abre el frontend en `http://localhost:4200`; no abras el Invoke URL como si fuera la página de Pedidos360.
 
+## Flujos RabbitMQ
+
+| Flujo | Productor | Exchange (tipo) → routing key | Cola (quorum) | Consumidor | DLQ |
+| --- | --- | --- | --- | --- | --- |
+| Pedidos | `orders-service` (outbox) | `pedidos360.events` (direct) → `pedido.event` | `pedidos360.audit.queue` | `audit-service` | `pedidos360.audit.dlq` |
+| Catálogo | `catalog-service` (tras el commit) | `pedidos360.catalog` (topic) → `producto.creado` / `producto.actualizado` / `producto.eliminado` | `pedidos360.catalog.audit.queue` (binding `producto.*`) | `audit-service` | `pedidos360.catalog.dlq` |
+
+Las dos colas usan el dead-letter exchange `pedidos360.dlx`. Si un consumidor falla 4 veces, el mensaje se rechaza sin reencolar y RabbitMQ lo mueve a la DLQ correspondiente, donde `audit-service` lo registra con `log.error`. La topología se declara en `common/.../config/RabbitTopologyConfiguration.java`; los cambios de catálogo se consultan en `GET /api/audit/catalog-events` (rol `Admin`).
+
 ## Roles y permisos
 
 Los roles son *App roles* del registro de aplicación en Microsoft Entra ID. Llegan en el claim `roles` del JWT y Spring Security los convierte en `ROLE_Admin` y `ROLE_Trabajador` (`common/.../config/Roles.java`). Un usuario sin rol asignado es **Cliente**.
@@ -84,9 +93,9 @@ mvn -B test
 | Módulo | Qué se prueba |
 | --- | --- |
 | `common` | Validación de eventos (`PedidoEventValidator`) y validadores JWT de audiencia y scope `access_as_user`. |
-| `catalog-service` | CRUD de productos, 401 sin token, 403 sin scope o sin rol `Trabajador`/`Admin`, 400 con datos inválidos y 404 si no existe. |
+| `catalog-service` | Productor RabbitMQ (exchange, routing key y confirmación), CRUD de productos, 401 sin token, 403 sin scope o sin rol `Trabajador`/`Admin`, 400 con datos inválidos y 404 si no existe. |
 | `orders-service` | Cálculo del total, evento `PEDIDO_CREADO` en la outbox, transiciones de estado y permisos por rol (el cliente solo ve y cancela sus pedidos). |
-| `audit-service` | Consumidores Kafka y RabbitMQ: guardan la auditoría, omiten duplicados y rechazan mensajes inválidos para que terminen en la DLQ/DLT. |
+| `audit-service` | Consumidores Kafka y RabbitMQ (pedidos y catálogo): guardan la auditoría, omiten duplicados y rechazan mensajes inválidos para que terminen en la DLQ/DLT. |
 | `report-service` | Cálculo de KPIs (ventas, entregados, lead time). |
 | `messaging-admin-service` | Crear/eliminar colas, exchanges y bindings; eliminar tópicos, validar nombres, no reducir particiones y exigir rol `Admin`. |
 

@@ -1,5 +1,6 @@
 package cl.pedidos360.orders;
 
+import cl.pedidos360.common.config.Roles;
 import cl.pedidos360.common.events.PedidoEvent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +15,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,23 +40,31 @@ class OrdersController {
 
     @GetMapping
     @Transactional(readOnly = true)
-    List<OrderView> list(@RequestParam(required = false) String customerId) {
-        List<OrderEntity> result = customerId == null || customerId.isBlank()
+    List<OrderView> list(@RequestParam(required = false) String customerId,
+                         @AuthenticationPrincipal Jwt jwt, Authentication authentication) {
+        // Un cliente solo ve sus pedidos; el personal ve todos (o los de un cliente si lo filtra).
+        String filter = Roles.isStaff(authentication) ? customerId : userIdFrom(jwt);
+        List<OrderEntity> result = filter == null || filter.isBlank()
                 ? orders.findAllByOrderByCreatedAtDesc()
-                : orders.findAllByCustomerIdOrderByCreatedAtDesc(customerId);
+                : orders.findAllByCustomerIdOrderByCreatedAtDesc(filter);
         return result.stream().map(OrderView::from).toList();
     }
 
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
-    OrderView get(@PathVariable UUID id) {
-        return OrderView.from(find(id));
+    OrderView get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt, Authentication authentication) {
+        OrderEntity order = find(id);
+        requireOwnerOrStaff(order, jwt, authentication);
+        return OrderView.from(order);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    OrderView create(@Valid @RequestBody CreateOrderRequest request, @AuthenticationPrincipal Jwt jwt) {
+    OrderView create(@Valid @RequestBody CreateOrderRequest request, @AuthenticationPrincipal Jwt jwt,
+                     Authentication authentication) {
+        // Un cliente siempre compra a su nombre; el personal puede registrar pedidos de otro cliente.
+        String customerId = Roles.isStaff(authentication) ? request.customerId() : userIdFrom(jwt);
         List<OrderItemEntity> items = request.items().stream().map(item -> {
             CatalogClient.ProductView product = catalog.getProduct(item.productId(), jwt.getTokenValue());
             return new OrderItemEntity(product.id().toString(), product.name(), product.category(),
@@ -63,34 +74,51 @@ class OrdersController {
         BigDecimal total = items.stream()
                 .map(item -> item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        OrderEntity order = orders.save(new OrderEntity(request.customerId(), request.channel(),
+        OrderEntity order = orders.save(new OrderEntity(customerId, request.channel(),
                 request.commune(), request.branchId(), items, total));
-        addEvent(order, null, "CREADO", actorFrom(jwt));
+        addEvent(order, null, "CREADO", actorFrom(jwt, authentication));
         return OrderView.from(order);
     }
 
     @PatchMapping("/{id}/state")
     @Transactional
     OrderView changeState(@PathVariable UUID id, @Valid @RequestBody ChangeStateRequest request,
-                          @AuthenticationPrincipal Jwt jwt) {
+                          @AuthenticationPrincipal Jwt jwt, Authentication authentication) {
         OrderEntity order = find(id);
         String oldState = order.getState();
         String newState = request.state().strip().toUpperCase(Locale.ROOT);
+        if (!Roles.isStaff(authentication)) {
+            // El cliente solo puede cancelar su propio pedido antes de que sea aceptado.
+            requireOwnerOrStaff(order, jwt, authentication);
+            if (!oldState.equals("CREADO") || !newState.equals("CANCELADO")) {
+                throw new AccessDeniedException("Solo el personal puede cambiar el estado del pedido.");
+            }
+        }
         if (!isAllowedTransition(oldState, newState)) {
             throw new IllegalArgumentException("No se permite cambiar el pedido de " + oldState + " a " + newState + ".");
         }
         order.setState(newState);
-        addEvent(order, oldState, newState, actorFrom(jwt));
+        addEvent(order, oldState, newState, actorFrom(jwt, authentication));
         return OrderView.from(orders.save(order));
     }
 
-    private PedidoEvent.Actor actorFrom(Jwt jwt) {
+    private PedidoEvent.Actor actorFrom(Jwt jwt, Authentication authentication) {
+        return new PedidoEvent.Actor(userIdFrom(jwt), Roles.eventRole(authentication));
+    }
+
+    /** oid es el id del usuario en Entra ID; el frontend usa el mismo valor (localAccountId) como customerId. */
+    private String userIdFrom(Jwt jwt) {
         String userId = jwt.getClaimAsString("oid");
         if (userId == null) userId = jwt.getSubject();
         if (userId == null) userId = jwt.getClaimAsString("preferred_username");
         if (userId == null) throw new IllegalArgumentException("El token no identifica al actor.");
-        List<String> roles = jwt.getClaimAsStringList("roles");
-        return new PedidoEvent.Actor(userId, roles != null && roles.contains("Admin") ? "ADMIN" : "CLIENTE");
+        return userId;
+    }
+
+    private void requireOwnerOrStaff(OrderEntity order, Jwt jwt, Authentication authentication) {
+        if (!Roles.isStaff(authentication) && !order.getCustomerId().equals(userIdFrom(jwt))) {
+            throw new AccessDeniedException("El pedido pertenece a otro cliente.");
+        }
     }
 
     private void addEvent(OrderEntity order, String previousState, String state, PedidoEvent.Actor actor) {

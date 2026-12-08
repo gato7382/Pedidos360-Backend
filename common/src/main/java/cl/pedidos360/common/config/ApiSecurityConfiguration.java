@@ -38,7 +38,19 @@ public class ApiSecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/admin/**").hasAuthority("ROLE_Admin")
+                        // Administración de RabbitMQ y Kafka: solo Admin
+                        .requestMatchers("/api/admin/**").hasAuthority(Roles.ROLE_ADMIN)
+                        // Catálogo: todos pueden verlo; Trabajador y Admin lo modifican
+                        .requestMatchers(HttpMethod.POST, "/api/products/**")
+                                .hasAnyAuthority(Roles.ROLE_TRABAJADOR, Roles.ROLE_ADMIN)
+                        .requestMatchers(HttpMethod.PUT, "/api/products/**")
+                                .hasAnyAuthority(Roles.ROLE_TRABAJADOR, Roles.ROLE_ADMIN)
+                        .requestMatchers(HttpMethod.DELETE, "/api/products/**")
+                                .hasAnyAuthority(Roles.ROLE_TRABAJADOR, Roles.ROLE_ADMIN)
+                        // Auditoría y reportes: solo Admin
+                        .requestMatchers("/api/audit/**", "/api/reports/**").hasAuthority(Roles.ROLE_ADMIN)
+                        // Pedidos y lectura del catálogo: cualquier usuario con el scope;
+                        // OrdersController limita a los clientes a sus propios pedidos
                         .anyRequest().hasAuthority("SCOPE_access_as_user"))
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt ->
                         jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))

@@ -57,6 +57,22 @@ Configura CORS en la HTTP API para el origen `http://localhost:4200`, métodos `
 
 En Entra registra `http://localhost:4200/redirect` como Redirect URI de tipo SPA. El navegador abre el frontend en `http://localhost:4200`; no abras el Invoke URL como si fuera la página de Pedidos360.
 
+## Roles y permisos
+
+Los roles son *App roles* del registro de aplicación en Microsoft Entra ID. Llegan en el claim `roles` del JWT y Spring Security los convierte en `ROLE_Admin` y `ROLE_Trabajador` (`common/.../config/Roles.java`). Un usuario sin rol asignado es **Cliente**.
+
+| Acción | Cliente | Trabajador | Admin |
+| --- | :---: | :---: | :---: |
+| Ver catálogo (`GET /api/products`) | ✅ | ✅ | ✅ |
+| Crear, editar o eliminar productos | ❌ | ✅ | ✅ |
+| Crear pedidos | ✅ (a su nombre) | ✅ | ✅ |
+| Ver pedidos | Solo los suyos | Todos | Todos |
+| Cambiar estado de pedidos | Solo cancelar los suyos en `CREADO` | ✅ | ✅ |
+| Auditoría y reportes (`/api/audit`, `/api/reports`) | ❌ | ❌ | ✅ |
+| Administración RabbitMQ y Kafka (`/api/admin`) | ❌ | ❌ | ✅ |
+
+Las reglas por ruta están en `ApiSecurityConfiguration`; las reglas por dueño del pedido, en `OrdersController`. Un acceso denegado responde `403`.
+
 ## Pruebas
 
 Las pruebas no necesitan Docker, Kafka, RabbitMQ ni PostgreSQL: los repositorios, `AmqpAdmin`, `AdminClient` y `KafkaTemplate` se reemplazan por mocks y el JWT de Entra ID se simula con `spring-security-test`.
@@ -68,8 +84,8 @@ mvn -B test
 | Módulo | Qué se prueba |
 | --- | --- |
 | `common` | Validación de eventos (`PedidoEventValidator`) y validadores JWT de audiencia y scope `access_as_user`. |
-| `catalog-service` | CRUD de productos, 401 sin token, 403 sin scope, 400 con datos inválidos y 404 si no existe. |
-| `orders-service` | Cálculo del total, evento `PEDIDO_CREADO` en la outbox y transiciones de estado permitidas o rechazadas. |
+| `catalog-service` | CRUD de productos, 401 sin token, 403 sin scope o sin rol `Trabajador`/`Admin`, 400 con datos inválidos y 404 si no existe. |
+| `orders-service` | Cálculo del total, evento `PEDIDO_CREADO` en la outbox, transiciones de estado y permisos por rol (el cliente solo ve y cancela sus pedidos). |
 | `audit-service` | Consumidores Kafka y RabbitMQ: guardan la auditoría, omiten duplicados y rechazan mensajes inválidos para que terminen en la DLQ/DLT. |
 | `report-service` | Cálculo de KPIs (ventas, entregados, lead time). |
 | `messaging-admin-service` | Crear/eliminar colas, exchanges y bindings; eliminar tópicos, validar nombres, no reducir particiones y exigir rol `Admin`. |

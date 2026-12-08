@@ -45,12 +45,28 @@ class ReportControllerTest {
         when(reports.countByEventType("PEDIDO_CANCELADO")).thenReturn(0L);
 
         mvc.perform(get("/api/reports/summary")
-                        .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_access_as_user"))))
+                        .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_access_as_user"),
+                                new SimpleGrantedAuthority("ROLE_Admin"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalPedidos").value(2))
                 .andExpect(jsonPath("$.entregados").value(1))
                 .andExpect(jsonPath("$.ventasCreadas").value(5000))
                 .andExpect(jsonPath("$.leadTimePromedioSeg").value(600.0));
+    }
+
+    @Test
+    void clienteNoVeReportes() throws Exception {
+        mvc.perform(get("/api/reports/summary")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_access_as_user"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void trabajadorNoVeReportes() throws Exception {
+        mvc.perform(get("/api/reports/summary")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_access_as_user"),
+                                new SimpleGrantedAuthority("ROLE_Trabajador"))))
+                .andExpect(status().isForbidden());
     }
 
     @Test

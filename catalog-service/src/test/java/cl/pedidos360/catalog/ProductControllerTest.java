@@ -5,6 +5,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +39,7 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 class ProductControllerTest {
     private static final SimpleGrantedAuthority SCOPE = new SimpleGrantedAuthority("SCOPE_access_as_user");
+    private static final SimpleGrantedAuthority ADMIN = new SimpleGrantedAuthority("ROLE_Admin");
 
     @Autowired MockMvc mvc;
     @MockitoBean ProductRepository products;
@@ -67,7 +69,7 @@ class ProductControllerTest {
     void creaProducto() throws Exception {
         when(products.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        mvc.perform(post("/api/products").with(jwt().authorities(SCOPE))
+        mvc.perform(post("/api/products").with(jwt().authorities(SCOPE, ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Té","category":"Bebidas","description":"Verde","price":2500}
@@ -78,8 +80,31 @@ class ProductControllerTest {
     }
 
     @Test
-    void rechazaPrecioCero() throws Exception {
+    void clienteNoPuedeCrearProducto() throws Exception {
         mvc.perform(post("/api/products").with(jwt().authorities(SCOPE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Té","category":"Bebidas","price":2500}
+                                """))
+                .andExpect(status().isForbidden());
+        verify(products, never()).save(any());
+    }
+
+    @Test
+    void trabajadorEliminaProducto() throws Exception {
+        Product cafe = new Product("Café", "Bebidas", "Grano tostado", new BigDecimal("4990"));
+        when(products.findByIdAndActiveTrue(cafe.getId())).thenReturn(Optional.of(cafe));
+
+        mvc.perform(delete("/api/products/{id}", cafe.getId())
+                        .with(jwt().authorities(SCOPE, new SimpleGrantedAuthority("ROLE_Trabajador"))))
+                .andExpect(status().isNoContent());
+        // Borrado lógico: el producto queda inactivo, no se elimina la fila.
+        org.assertj.core.api.Assertions.assertThat(cafe.isActive()).isFalse();
+    }
+
+    @Test
+    void rechazaPrecioCero() throws Exception {
+        mvc.perform(post("/api/products").with(jwt().authorities(SCOPE, ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Té","category":"Bebidas","price":0}

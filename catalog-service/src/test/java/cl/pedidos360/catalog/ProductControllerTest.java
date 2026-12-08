@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import cl.pedidos360.common.config.ApiSecurityConfiguration;
+import cl.pedidos360.common.events.ProductoEvent;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +24,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -31,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * El JWT se simula con jwt(); la base de datos se reemplaza por un mock del repositorio.
  */
 @WebMvcTest(ProductController.class)
+@RecordApplicationEvents
 @Import(ApiSecurityConfiguration.class)
 @TestPropertySource(properties = {
         "ENTRA_ISSUER=https://login.microsoftonline.com/test/v2.0",
@@ -43,6 +47,7 @@ class ProductControllerTest {
 
     @Autowired MockMvc mvc;
     @MockitoBean ProductRepository products;
+    @Autowired ApplicationEvents events;
 
     @Test
     void sinTokenResponde401() throws Exception {
@@ -77,6 +82,12 @@ class ProductControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.price").value(2500));
+
+        // El controlador anuncia el cambio; CatalogEventPublisher lo envía a RabbitMQ tras el commit.
+        org.assertj.core.api.Assertions.assertThat(events.stream(ProductoEvent.class))
+                .singleElement()
+                .satisfies(event -> org.assertj.core.api.Assertions.assertThat(event.tipo())
+                        .isEqualTo(ProductoEvent.CREADO));
     }
 
     @Test

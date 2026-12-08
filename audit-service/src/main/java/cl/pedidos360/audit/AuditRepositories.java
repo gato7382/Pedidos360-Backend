@@ -12,3 +12,7 @@ interface AuditRepository extends JpaRepository<AuditRecord, UUID> {
 interface RabbitAuditRepository extends JpaRepository<RabbitAuditRecord, UUID> {
     List<RabbitAuditRecord> findTop100ByOrderByReceivedAtDesc();
 }
+
+interface CatalogAuditRepository extends JpaRepository<CatalogAuditRecord, UUID> {
+    List<CatalogAuditRecord> findTop100ByOrderByReceivedAtDesc();
+}

@@ -66,6 +66,28 @@ En Entra registra `http://localhost:4200/redirect` como Redirect URI de tipo SPA
 
 Las dos colas usan el dead-letter exchange `pedidos360.dlx`. Si un consumidor falla 4 veces, el mensaje se rechaza sin reencolar y RabbitMQ lo mueve a la DLQ correspondiente, donde `audit-service` lo registra con `log.error`. La topología se declara en `common/.../config/RabbitTopologyConfiguration.java`; los cambios de catálogo se consultan en `GET /api/audit/catalog-events` (rol `Admin`).
 
+## Scripts de carga
+
+En `scripts/` hay dos generadores de mensajes de prueba. Solo necesitan Python 3 (viene en Ubuntu) y se ejecutan **en la EC2, desde la carpeta de este repositorio**. Todos aceptan `--simular` para ver los mensajes sin enviarlos y `--help` para ver las opciones.
+
+**RabbitMQ** (`rabbit_publicar.py`): publica por la API de RabbitMQ Management (puerto `15672`, usuario `admin/admin` por defecto).
+
+```bash
+python3 scripts/rabbit_publicar.py --flujo pedidos --cantidad 100
+python3 scripts/rabbit_publicar.py --flujo catalogo --cantidad 20 --invalidos 3
+```
+
+`--invalidos N` agrega mensajes malformados: `audit-service` los rechaza y RabbitMQ los mueve a la DLQ (`pedidos360.audit.dlq` o `pedidos360.catalog.dlq`). Se ven con `docker compose logs --tail=30 audit-service`.
+
+**Kafka** (`kafka_carga.py`): publica 5000 eventos en `pedidos.eventos` con `kafka-console-producer` dentro del contenedor del broker. Cada pedido genera `PEDIDO_CREADO` y, en parte de ellos, `PEDIDO_ENTREGADO` o `PEDIDO_CANCELADO`; la clave es el `pedidoId`.
+
+```bash
+python3 scripts/kafka_carga.py
+python3 scripts/kafka_carga.py --eventos 1000 --invalidos 5
+```
+
+Mientras corre, en Kafka UI → *Consumers* se ve el *consumer lag* de `audit-group` y `report-group` subir y volver a 0. Los eventos usan el cliente `carga-prueba`, así que también aparecen en los reportes.
+
 ## Roles y permisos
 
 Los roles son *App roles* del registro de aplicación en Microsoft Entra ID. Llegan en el claim `roles` del JWT y Spring Security los convierte en `ROLE_Admin` y `ROLE_Trabajador` (`common/.../config/Roles.java`). Un usuario sin rol asignado es **Cliente**.

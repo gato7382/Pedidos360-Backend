@@ -63,8 +63,9 @@ En Entra registra `http://localhost:4200/redirect` como Redirect URI de tipo SPA
 | --- | --- | --- | --- | --- | --- |
 | Pedidos | `orders-service` (outbox) | `pedidos360.events` (direct) → `pedido.event` | `pedidos360.audit.queue` | `audit-service` | `pedidos360.audit.dlq` |
 | Catálogo | `catalog-service` (tras el commit) | `pedidos360.catalog` (topic) → `producto.creado` / `producto.actualizado` / `producto.eliminado` | `pedidos360.catalog.audit.queue` (binding `producto.*`) | `audit-service` | `pedidos360.catalog.dlq` |
+| Notificaciones | `orders-service` (outbox) | `pedidos360.events` (direct) → `pedido.event` | `pedidos360.notificaciones.queue` | `report-service` | `pedidos360.notificaciones.dlq` |
 
-Las dos colas usan el dead-letter exchange `pedidos360.dlx`. Si un consumidor falla 4 veces, el mensaje se rechaza sin reencolar y RabbitMQ lo mueve a la DLQ correspondiente, donde `audit-service` lo registra con `log.error`. La topología se declara en `common/.../config/RabbitTopologyConfiguration.java`; los cambios de catálogo se consultan en `GET /api/audit/catalog-events` (rol `Admin`).
+Las tres colas usan el dead-letter exchange `pedidos360.dlx`. Si un consumidor falla 4 veces, el mensaje se rechaza sin reencolar y RabbitMQ lo mueve a la DLQ correspondiente, donde un listener lo registra con `log.error` (`audit-service` para auditoría y catálogo, `report-service` para notificaciones). La topología se declara en `common/.../config/RabbitTopologyConfiguration.java`; los cambios de catálogo se consultan en `GET /api/audit/catalog-events` (rol `Admin`).
 
 ## Scripts de carga
 
@@ -77,7 +78,7 @@ python3 scripts/rabbit_publicar.py --flujo pedidos --cantidad 100
 python3 scripts/rabbit_publicar.py --flujo catalogo --cantidad 20 --invalidos 3
 ```
 
-`--invalidos N` agrega mensajes malformados: `audit-service` los rechaza y RabbitMQ los mueve a la DLQ (`pedidos360.audit.dlq` o `pedidos360.catalog.dlq`). Se ven con `docker compose logs --tail=30 audit-service`.
+`--invalidos N` agrega mensajes malformados: el consumidor los rechaza y RabbitMQ los mueve a la DLQ (`pedidos360.audit.dlq` y `pedidos360.notificaciones.dlq` en el flujo de pedidos, `pedidos360.catalog.dlq` en el de catálogo). Se ven con `docker compose logs audit-service report-service | grep -i dlq | tail`.
 
 **Kafka** (`kafka_carga.py`): publica 5000 eventos en `pedidos.eventos` con `kafka-console-producer` dentro del contenedor del broker. Cada pedido genera `PEDIDO_CREADO` y, en parte de ellos, `PEDIDO_ENTREGADO` o `PEDIDO_CANCELADO`; la clave es el `pedidoId`.
 

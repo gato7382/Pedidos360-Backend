@@ -316,6 +316,8 @@ services:
     depends_on:
       database:
         condition: service_healthy
+      rabbit-1:
+        condition: service_healthy
       kafka:
         condition: service_healthy
       kafka-2:

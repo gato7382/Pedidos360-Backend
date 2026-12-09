@@ -6,12 +6,13 @@ Solo usa la biblioteca estándar de Python 3: no hay que instalar nada.
 Flujos:
   pedidos   -> exchange pedidos360.events  (direct), routing key pedido.event
                -> cola pedidos360.audit.queue          -> audit-service
+               -> cola pedidos360.notificaciones.queue -> report-service
   catalogo  -> exchange pedidos360.catalog (topic),  routing key producto.creado|actualizado|eliminado
                -> cola pedidos360.catalog.audit.queue  -> audit-service
 
-Con --invalidos N se envían además N mensajes malformados: audit-service los rechaza
-(4 intentos) y RabbitMQ los mueve a la DLQ (pedidos360.audit.dlq o pedidos360.catalog.dlq),
-donde quedan registrados con log.error.
+Con --invalidos N se envían además N mensajes malformados: el consumidor los rechaza
+(4 intentos) y RabbitMQ los mueve a la DLQ de su cola (pedidos360.audit.dlq,
+pedidos360.notificaciones.dlq o pedidos360.catalog.dlq), donde quedan registrados con log.error.
 
 Ejemplos (en la EC2, desde la carpeta del backend):
   python3 scripts/rabbit_publicar.py --flujo pedidos --cantidad 100
@@ -148,12 +149,14 @@ def main():
     except urllib.error.URLError as error:
         sys.exit(f"No se pudo conectar a {args.api}: {error.reason}")
 
-    print(f"Exchange {exchange}: {enviados} mensajes enrutados a una cola "
+    print(f"Exchange {exchange}: {enviados} mensajes enrutados a sus colas "
           f"({len(validos)} válidos, {len(invalidos)} inválidos).")
     if sin_ruta:
         print(f"Atención: {sin_ruta} mensajes no llegaron a ninguna cola (¿falta el binding?).")
     if invalidos:
-        print("Los inválidos aparecerán en la DLQ en unos segundos: docker compose logs --tail=30 audit-service")
+        servicios = "audit-service report-service" if args.flujo == "pedidos" else "audit-service"
+        print(f"Los inválidos aparecerán en la DLQ en unos segundos: "
+              f"docker compose logs {servicios} | grep -i dlq | tail")
 
 
 if __name__ == "__main__":

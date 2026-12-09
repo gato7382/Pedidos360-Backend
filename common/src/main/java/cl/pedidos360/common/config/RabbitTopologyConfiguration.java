@@ -27,6 +27,11 @@ public class RabbitTopologyConfiguration {
     public static final String CATALOG_BINDING_PATTERN = "producto.*";
     public static final String CATALOG_DEAD_ROUTING_KEY = "producto.dead";
 
+    // Flujo 3: orders-service (productor) -> report-service (consumidor de notificaciones)
+    public static final String NOTIFICATION_QUEUE = "pedidos360.notificaciones.queue";
+    public static final String NOTIFICATION_DLQ = "pedidos360.notificaciones.dlq";
+    public static final String NOTIFICATION_DEAD_ROUTING_KEY = "notificacion.dead";
+
     @Bean
     DirectExchange pedidosEventsExchange() {
         return new DirectExchange(EVENTS_EXCHANGE, true, false);
@@ -96,5 +101,38 @@ public class RabbitTopologyConfiguration {
     Binding catalogDeadLetterBinding(@Qualifier("catalogDeadLetterQueue") Queue catalogDeadLetterQueue,
                                      @Qualifier("pedidosDeadLetterExchange") DirectExchange pedidosDeadLetterExchange) {
         return BindingBuilder.bind(catalogDeadLetterQueue).to(pedidosDeadLetterExchange).with(CATALOG_DEAD_ROUTING_KEY);
+    }
+
+    // ---- Flujo de notificaciones ----
+
+    /**
+     * Segunda cola enlazada al exchange direct de pedidos con la misma routing key:
+     * cada evento de pedido llega a auditoría y, en paralelo, a notificaciones.
+     */
+    @Bean
+    Queue notificationQueue() {
+        return QueueBuilder.durable(NOTIFICATION_QUEUE)
+                .quorum()
+                .deadLetterExchange(DEAD_EXCHANGE)
+                .deadLetterRoutingKey(NOTIFICATION_DEAD_ROUTING_KEY)
+                .build();
+    }
+
+    @Bean
+    Queue notificationDeadLetterQueue() {
+        return QueueBuilder.durable(NOTIFICATION_DLQ).quorum().build();
+    }
+
+    @Bean
+    Binding notificationBinding(@Qualifier("notificationQueue") Queue notificationQueue,
+                                @Qualifier("pedidosEventsExchange") DirectExchange pedidosEventsExchange) {
+        return BindingBuilder.bind(notificationQueue).to(pedidosEventsExchange).with(ORDER_ROUTING_KEY);
+    }
+
+    @Bean
+    Binding notificationDeadLetterBinding(@Qualifier("notificationDeadLetterQueue") Queue notificationDeadLetterQueue,
+                                          @Qualifier("pedidosDeadLetterExchange") DirectExchange pedidosDeadLetterExchange) {
+        return BindingBuilder.bind(notificationDeadLetterQueue).to(pedidosDeadLetterExchange)
+                .with(NOTIFICATION_DEAD_ROUTING_KEY);
     }
 }
